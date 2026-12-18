@@ -27,8 +27,10 @@ Status: Complete for initial foundation scope
 - `src/App.tsx`, `src/main.tsx`, `src/styles.css`, `src/types.ts`
 - `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`
 - `src-tauri/src/lib.rs`, `src-tauri/src/commands.rs`
+- `src-tauri/src/runtime.rs`
 - `README.md`, `ARCHITECTURE.md`, `CONTRIBUTING.md`
 - `CODE_OF_CONDUCT.md`, `SECURITY.md`, `THIRD_PARTY_LICENSES.md`
+- `FEATURES.md`, `CHANGELOG.md`
 
 ### Verification
 
@@ -54,3 +56,35 @@ Status: Complete for initial foundation scope
 3. Implement Minecraft manifest downloading and launch orchestration.
 4. Implement Fabric and NeoForge integration.
 5. Add integration tests for launch metadata and authentication state.
+
+## Prompt 2 — Existing ecosystem audit and Phase A
+
+Status: In progress
+
+### Repository gap audit
+
+The repository contains only the Phase 1 shell and the listed SQLite/version/installation operations. It has no Microsoft account flow, game-file downloader, authenticated Minecraft launch, mod services, mod loader integration, profiles, HUD mod, performance engine, resource/shader manager, multiplayer features, screenshot manager, crash diagnostics, backups or extension framework. The complete category-by-category status is maintained in `FEATURES.md`.
+
+### Implemented in this increment
+
+- Java runtime discovery from environment variables, PATH and common Windows/Linux/macOS installation locations
+- Java version/vendor parsing, including legacy `1.8` version formats
+- Per-installation selection and persistence of a discovered Java executable
+- Updating Java runtime selection on existing installations
+- Settings page with runtime scan results and explicit probe diagnostics
+- Independent loading of version, installation and Java state so a failed network catalog does not hide local installations
+- Disabled the misleading Play action and unimplemented mod-loader choices until those integrations exist
+
+### Remaining launch blockers
+
+- No application-owned Microsoft OAuth client registration is configured.
+- No Microsoft/Xbox/Minecraft ownership authentication or secure refresh-token storage exists.
+- No verified Minecraft client/library/assets installation, command-line assembly or process lifecycle management exists.
+- Therefore the Play action still does not launch Minecraft.
+
+### Tests for this increment
+
+- `cargo fmt -- --check` passed.
+- `cargo test` passed: 7 tests, including Java 8/modern version parsing and install-setting validation.
+- `npm run build` passed.
+- Windows desktop UI smoke test showed the detected Java runtimes, including Java 26 and Java 8 installations.

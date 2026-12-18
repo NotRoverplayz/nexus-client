@@ -4,17 +4,18 @@ NEXUS CLIENT is a free and open-source desktop launcher for Minecraft Java Editi
 
 ## Status
 
-Phase 1 foundation is implemented:
+The initial foundation and part of the launcher runtime management are implemented:
 
 - Tauri desktop application scaffold
 - Dark React interface with responsive sidebar and dashboard
 - Minecraft version catalog from Mojang's official launcher manifest
 - Cached version catalog in SQLite for offline reuse
 - Local installation configurations
-- Java executable discovery on Windows
+- Java runtime discovery across PATH and standard OS installation locations
+- Per-installation Java runtime selection for new and existing configurations
 - SQLite-backed local metadata
 
-Microsoft authentication, game downloading and launching, mod management, profiles, resource packs and performance systems are planned for subsequent phases.
+**NEXUS CLIENT cannot install or launch Minecraft yet.** Microsoft authentication, verified game-file installation and authenticated launch orchestration are not implemented. See [FEATURES.md](./FEATURES.md) for the audited status of every major subsystem.
 
 ## Development
 

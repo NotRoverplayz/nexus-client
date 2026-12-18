@@ -18,7 +18,7 @@ import {
   WifiOff,
 } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
-import type { Installation, MinecraftVersion, Page } from "./types";
+import type { Installation, JavaDetectionResult, JavaRuntime, MinecraftVersion, Page } from "./types";
 
 const navigation: { label: Page; icon: typeof LayoutDashboard }[] = [
   { label: "Dashboard", icon: LayoutDashboard },
@@ -35,30 +35,54 @@ function App() {
   const [page, setPage] = useState<Page>("Dashboard");
   const [versions, setVersions] = useState<MinecraftVersion[]>([]);
   const [installations, setInstallations] = useState<Installation[]>([]);
+  const [javaRuntimes, setJavaRuntimes] = useState<JavaRuntime[]>([]);
+  const [javaScanErrors, setJavaScanErrors] = useState<string[]>([]);
   const [offline, setOffline] = useState(false);
   const [selectedInstallation, setSelectedInstallation] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [javaScanning, setJavaScanning] = useState(false);
 
   useEffect(() => {
     refreshData();
+    refreshJavaRuntimes();
   }, []);
 
   async function refreshData() {
-    try {
-      const [versionList, installationList] = await Promise.all([
-        invoke<MinecraftVersion[]>("list_minecraft_versions"),
-        invoke<Installation[]>("list_installations"),
-      ]);
-      setVersions(versionList);
-      setInstallations(installationList);
-      if (!selectedInstallation && installationList[0]) {
-        setSelectedInstallation(installationList[0].id);
-      }
+    const [versionResult, installationResult] = await Promise.allSettled([
+      invoke<MinecraftVersion[]>("list_minecraft_versions"),
+      invoke<Installation[]>("list_installations"),
+    ]);
+
+    const failures: string[] = [];
+    if (versionResult.status === "fulfilled") {
+      setVersions(versionResult.value);
       setOffline(false);
-      setError(null);
-    } catch (cause) {
-      setError(String(cause));
+    } else {
+      failures.push(`Version catalog: ${String(versionResult.reason)}`);
       setOffline(true);
+    }
+
+    if (installationResult.status === "fulfilled") {
+      setInstallations(installationResult.value);
+      if (!selectedInstallation && installationResult.value[0]) {
+        setSelectedInstallation(installationResult.value[0].id);
+      }
+    } else {
+      failures.push(`Installations: ${String(installationResult.reason)}`);
+    }
+    setError(failures.length ? failures.join("\n") : null);
+  }
+
+  async function refreshJavaRuntimes() {
+    setJavaScanning(true);
+    try {
+      const result = await invoke<JavaDetectionResult>("detect_java_runtimes");
+      setJavaRuntimes(result.runtimes);
+      setJavaScanErrors(result.errors);
+    } catch (cause) {
+      setJavaScanErrors([String(cause)]);
+    } finally {
+      setJavaScanning(false);
     }
   }
 
@@ -120,10 +144,19 @@ function App() {
           <GameLibrary
             versions={versions}
             installations={installations}
+            javaRuntimes={javaRuntimes}
             onChanged={refreshData}
           />
         )}
-        {page !== "Dashboard" && page !== "Game Library" && (
+        {page === "Settings" && (
+          <SettingsPanel
+            javaRuntimes={javaRuntimes}
+            errors={javaScanErrors}
+            scanning={javaScanning}
+            onRescan={refreshJavaRuntimes}
+          />
+        )}
+        {page !== "Dashboard" && page !== "Game Library" && page !== "Settings" && (
           <ComingSoon page={page} />
         )}
       </main>
@@ -159,10 +192,20 @@ function Dashboard({
           </p>
           {error && <div className="inline-error">{error}</div>}
         </div>
-        <button className="play-button" onClick={onOpenLibrary} disabled={!activeInstallation}>
-          <Play size={20} fill="currentColor" />
-          Play
-        </button>
+        <div className="launch-availability">
+          <button
+            className="play-button"
+            disabled
+            title="Minecraft launching is not implemented yet"
+            aria-label="Minecraft launch is not available yet"
+          >
+            <Play size={20} fill="currentColor" />
+            Launch unavailable
+          </button>
+          <p className="launch-notice">
+            Game download, Microsoft sign-in and launch support are not implemented yet.
+          </p>
+        </div>
       </section>
 
       <div className="metric-grid">
@@ -247,10 +290,12 @@ function StatusRow({ label, value }: { label: string; value: string }) {
 function GameLibrary({
   versions,
   installations,
+  javaRuntimes,
   onChanged,
 }: {
   versions: MinecraftVersion[];
   installations: Installation[];
+  javaRuntimes: JavaRuntime[];
   onChanged: () => void;
 }) {
   const [name, setName] = useState("");
@@ -258,6 +303,7 @@ function GameLibrary({
   const [loader, setLoader] = useState<Installation["loader"]>("Vanilla");
   const [memoryMb, setMemoryMb] = useState(4096);
   const [jvmArgs, setJvmArgs] = useState("");
+  const [javaPath, setJavaPath] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -281,6 +327,7 @@ function GameLibrary({
           loader,
           memoryMb,
           jvmArgs: jvmArgs.split(/\s+/).filter(Boolean),
+          javaPath: javaPath || null,
         },
       });
       setName("");
@@ -293,8 +340,23 @@ function GameLibrary({
   }
 
   async function removeInstallation(id: string) {
-    await invoke("delete_installation", { id });
-    await onChanged();
+    setError(null);
+    try {
+      await invoke("delete_installation", { id });
+      await onChanged();
+    } catch (cause) {
+      setError(String(cause));
+    }
+  }
+
+  async function setInstallationJava(id: string, path: string) {
+    setError(null);
+    try {
+      await invoke("set_installation_java", { id, javaPath: path || null });
+      await onChanged();
+    } catch (cause) {
+      setError(String(cause));
+    }
   }
 
   return (
@@ -324,10 +386,8 @@ function GameLibrary({
             Mod loader
             <select value={loader} onChange={(event) => setLoader(event.target.value as Installation["loader"])}>
               <option>Vanilla</option>
-              <option>Fabric</option>
-              <option>NeoForge</option>
-              <option>Forge</option>
             </select>
+            <small>Fabric, Forge and NeoForge installation is not available yet.</small>
           </label>
           <label>
             Memory (MB)
@@ -336,6 +396,17 @@ function GameLibrary({
           <label>
             JVM arguments
             <input value={jvmArgs} onChange={(event) => setJvmArgs(event.target.value)} placeholder="-XX:+UseG1GC" />
+          </label>
+          <label>
+            Java runtime
+            <select value={javaPath} onChange={(event) => setJavaPath(event.target.value)}>
+              <option value="">Automatic (system Java)</option>
+              {javaRuntimes.map((runtime) => (
+                <option key={runtime.path} value={runtime.path}>
+                  Java {runtime.majorVersion} · {runtime.vendor} ({runtime.version})
+                </option>
+              ))}
+            </select>
           </label>
           {error && <div className="inline-error">{error}</div>}
           <button className="primary-button" type="submit" disabled={saving || !name.trim() || !version}>
@@ -351,6 +422,7 @@ function GameLibrary({
             <h3>{installations.length} configurations</h3>
           </div>
         </div>
+        {error && <div className="inline-error library-error">{error}</div>}
         {installations.length === 0 ? (
           <div className="empty-state">No installations yet.</div>
         ) : (
@@ -362,6 +434,19 @@ function GameLibrary({
                   <strong>{installation.name}</strong>
                   <small>{installation.version} · {installation.loader} · {installation.memoryMb} MB</small>
                 </span>
+                <select
+                  className="runtime-select"
+                  aria-label={`Java runtime for ${installation.name}`}
+                  value={installation.javaPath ?? ""}
+                  onChange={(event) => setInstallationJava(installation.id, event.target.value)}
+                >
+                  <option value="">Automatic Java</option>
+                  {javaRuntimes.map((runtime) => (
+                    <option key={runtime.path} value={runtime.path}>
+                      Java {runtime.majorVersion} · {runtime.vendor}
+                    </option>
+                  ))}
+                </select>
                 <button
                   className="danger-button"
                   onClick={() => removeInstallation(installation.id)}
@@ -375,6 +460,55 @@ function GameLibrary({
         )}
       </section>
     </div>
+  );
+}
+
+function SettingsPanel({
+  javaRuntimes,
+  errors,
+  scanning,
+  onRescan,
+}: {
+  javaRuntimes: JavaRuntime[];
+  errors: string[];
+  scanning: boolean;
+  onRescan: () => void;
+}) {
+  return (
+    <section className="panel settings-panel">
+      <div className="panel-heading">
+        <div>
+          <p className="eyebrow">Runtime management</p>
+          <h3>Java installations</h3>
+        </div>
+        <button className="primary-button compact-button" onClick={onRescan} disabled={scanning}>
+          {scanning ? "Scanning…" : "Scan again"}
+        </button>
+      </div>
+      {javaRuntimes.length === 0 && errors.length === 0 ? (
+        <div className="empty-state">
+          {scanning ? "Searching standard install locations and PATH…" : "No Java runtime was found in the standard install locations or PATH."}
+        </div>
+      ) : (
+        <div className="installation-list">
+          {javaRuntimes.map((runtime) => (
+            <div className="runtime-row" key={runtime.path}>
+              <div className="cube"><Cpu size={15} /></div>
+              <div>
+                <strong>Java {runtime.majorVersion} · {runtime.vendor}</strong>
+                <small>{runtime.version}</small>
+                <small className="runtime-path">{runtime.path}</small>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      {errors.map((error) => <div className="inline-error settings-error" key={error}>{error}</div>)}
+      <p className="settings-note">
+        Java discovery runs each detected executable with <code>-version</code>. Choose a detected runtime
+        when creating an installation; automatic uses the operating system's Java resolution.
+      </p>
+    </section>
   );
 }
 

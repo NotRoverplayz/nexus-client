@@ -4,6 +4,7 @@ use std::sync::Mutex;
 use tauri::Manager;
 
 mod commands;
+mod runtime;
 
 const MINECRAFT_VERSION_MANIFEST: &str =
     "https://launchermeta.mojang.com/mc/game/version_manifest_v2.json";
@@ -68,6 +69,7 @@ pub struct CreateInstallationRequest {
     pub loader: String,
     pub memory_mb: i64,
     pub jvm_args: Vec<String>,
+    pub java_path: Option<String>,
 }
 
 fn initialize_database(connection: &Connection) -> rusqlite::Result<()> {
@@ -97,11 +99,13 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
-            let data_dir = app.path().app_local_data_dir().map_err(|error| error.to_string())?;
+            let data_dir = app
+                .path()
+                .app_local_data_dir()
+                .map_err(|error| error.to_string())?;
             std::fs::create_dir_all(&data_dir).map_err(|error| error.to_string())?;
             let database_path = data_dir.join("nexus.db");
-            let connection =
-                Connection::open(database_path).map_err(|error| error.to_string())?;
+            let connection = Connection::open(database_path).map_err(|error| error.to_string())?;
             initialize_database(&connection).map_err(|error| error.to_string())?;
             app.manage(Database {
                 connection: Mutex::new(connection),
@@ -113,7 +117,8 @@ pub fn run() {
             commands::list_installations,
             commands::create_installation,
             commands::delete_installation,
-            commands::get_java_locations
+            commands::set_installation_java,
+            runtime::detect_java_runtimes
         ])
         .run(tauri::generate_context!())
         .expect("error while running NEXUS CLIENT");
@@ -139,19 +144,5 @@ mod tests {
 
         assert!(tables.iter().any(|name| name == "minecraft_versions"));
         assert!(tables.iter().any(|name| name == "installations"));
-    }
-
-    #[test]
-    fn rejects_insufficient_installation_memory() {
-        assert!(matches!(validate_memory(512), Err(_)));
-        assert_eq!(validate_memory(4096), Ok(()));
-    }
-
-    fn validate_memory(memory_mb: i64) -> Result<(), &'static str> {
-        if memory_mb < 1024 {
-            Err("Memory allocation must be at least 1024 MB")
-        } else {
-            Ok(())
-        }
     }
 }

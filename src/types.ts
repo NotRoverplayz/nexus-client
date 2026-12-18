@@ -26,3 +26,15 @@ export interface Installation {
   lastPlayed: string | null;
   createdAt: string;
 }
+
+export interface JavaRuntime {
+  path: string;
+  version: string;
+  majorVersion: number;
+  vendor: string;
+}
+
+export interface JavaDetectionResult {
+  runtimes: JavaRuntime[];
+  errors: string[];
+}

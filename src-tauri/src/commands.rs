@@ -1,6 +1,7 @@
 use chrono::Utc;
 use rusqlite::params;
 use std::fs;
+use std::path::Path;
 use tauri::{Manager, State};
 use uuid::Uuid;
 
@@ -22,12 +23,11 @@ fn game_directory(app: &tauri::AppHandle, installation_id: &str) -> Result<Strin
 }
 
 #[tauri::command]
-pub async fn list_minecraft_versions(database: State<'_, Database>) -> Result<Vec<MinecraftVersion>, String> {
+pub async fn list_minecraft_versions(
+    database: State<'_, Database>,
+) -> Result<Vec<MinecraftVersion>, String> {
     let fetched_manifest = match reqwest::get(MINECRAFT_VERSION_MANIFEST).await {
-        Ok(response) => match response.json::<VersionManifest>().await {
-            Ok(manifest) => Some(manifest),
-            Err(_) => None,
-        },
+        Ok(response) => response.json::<VersionManifest>().await.ok(),
         Err(_) => None,
     };
     let has_network_catalog = fetched_manifest.is_some();
@@ -35,13 +35,23 @@ pub async fn list_minecraft_versions(database: State<'_, Database>) -> Result<Ve
         manifest
             .versions
             .into_iter()
-            .filter(|version| matches!(version.kind.as_str(), "release" | "snapshot" | "old_beta" | "old_alpha"))
+            .filter(|version| {
+                matches!(
+                    version.kind.as_str(),
+                    "release" | "snapshot" | "old_beta" | "old_alpha"
+                )
+            })
             .map(MinecraftVersion::from_manifest)
             .collect()
     } else {
-            let connection = database.connection.lock().map_err(|_| "Database lock unavailable")?;
+        let connection = database
+            .connection
+            .lock()
+            .map_err(|_| "Database lock unavailable")?;
         let mut statement = connection
-            .prepare("SELECT id, kind, release_time FROM minecraft_versions ORDER BY release_time DESC")
+            .prepare(
+                "SELECT id, kind, release_time FROM minecraft_versions ORDER BY release_time DESC",
+            )
             .map_err(|error| error.to_string())?;
         let cached = statement
             .query_map([], |row| {
@@ -52,7 +62,9 @@ pub async fn list_minecraft_versions(database: State<'_, Database>) -> Result<Ve
                 })
             })
             .map_err(|error| error.to_string())?;
-        let cached_versions = cached.collect::<rusqlite::Result<Vec<_>>>().map_err(|error| error.to_string())?;
+        let cached_versions = cached
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(|error| error.to_string())?;
         if cached_versions.is_empty() {
             return Err("Unable to reach Minecraft's version service and no cached version catalog is available".to_string());
         }
@@ -60,8 +72,13 @@ pub async fn list_minecraft_versions(database: State<'_, Database>) -> Result<Ve
     };
 
     if has_network_catalog {
-        let connection = database.connection.lock().map_err(|_| "Database lock unavailable")?;
-        connection.execute("DELETE FROM minecraft_versions", []).map_err(|error| error.to_string())?;
+        let connection = database
+            .connection
+            .lock()
+            .map_err(|_| "Database lock unavailable")?;
+        connection
+            .execute("DELETE FROM minecraft_versions", [])
+            .map_err(|error| error.to_string())?;
         let fetched_at = Utc::now().to_rfc3339();
         for version in &versions {
             connection
@@ -77,7 +94,10 @@ pub async fn list_minecraft_versions(database: State<'_, Database>) -> Result<Ve
 
 #[tauri::command]
 pub fn list_installations(database: State<'_, Database>) -> Result<Vec<Installation>, String> {
-    let connection = database.connection.lock().map_err(|_| "Database lock unavailable")?;
+    let connection = database
+        .connection
+        .lock()
+        .map_err(|_| "Database lock unavailable")?;
     let mut statement = connection
         .prepare(
             "SELECT id, name, version, loader, memory_mb, game_directory, java_path,
@@ -103,7 +123,8 @@ pub fn list_installations(database: State<'_, Database>) -> Result<Vec<Installat
             })
         })
         .map_err(|error| error.to_string())?;
-    rows.collect::<rusqlite::Result<Vec<_>>>().map_err(|error| error.to_string())
+    rows.collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -112,24 +133,32 @@ pub fn create_installation(
     database: State<'_, Database>,
     request: CreateInstallationRequest,
 ) -> Result<Installation, String> {
-    if request.name.trim().is_empty() {
-        return Err("Installation name cannot be empty".to_string());
-    }
-    if request.memory_mb < 1024 {
-        return Err("Memory allocation must be at least 1024 MB".to_string());
-    }
+    validate_installation_request(&request)?;
     let id = Uuid::new_v4().to_string();
     let directory = game_directory(&app, &id)?;
     let created_at = Utc::now().to_rfc3339();
     let args_json = serde_json::to_string(&request.jvm_args).map_err(|error| error.to_string())?;
-    let connection = database.connection.lock().map_err(|_| "Database lock unavailable")?;
+    let connection = database
+        .connection
+        .lock()
+        .map_err(|_| "Database lock unavailable")?;
     connection
         .execute(
             "INSERT INTO installations (
                 id, name, version, loader, memory_mb, game_directory, java_path,
                 jvm_args, last_played, created_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, ?7, NULL, ?8)",
-            params![id, request.name.trim(), request.version, request.loader, request.memory_mb, directory, args_json, created_at],
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL, ?9)",
+            params![
+                id,
+                request.name.trim(),
+                request.version,
+                request.loader,
+                request.memory_mb,
+                directory,
+                request.java_path,
+                args_json,
+                created_at
+            ],
         )
         .map_err(|error| error.to_string())?;
     Ok(Installation {
@@ -139,16 +168,72 @@ pub fn create_installation(
         loader: request.loader,
         memory_mb: request.memory_mb,
         game_directory: directory,
-        java_path: None,
+        java_path: request.java_path,
         jvm_args: request.jvm_args,
         last_played: None,
         created_at,
     })
 }
 
+fn validate_installation_request(request: &CreateInstallationRequest) -> Result<(), String> {
+    if request.name.trim().is_empty() {
+        return Err("Installation name cannot be empty".to_string());
+    }
+    if request.memory_mb < 1024 {
+        return Err("Memory allocation must be at least 1024 MB".to_string());
+    }
+    if let Some(java_path) = &request.java_path {
+        validate_java_path(java_path)?;
+    }
+    Ok(())
+}
+
+fn validate_java_path(java_path: &str) -> Result<(), String> {
+    let path = Path::new(java_path);
+    let expected_name = if cfg!(windows) { "java.exe" } else { "java" };
+    if !path.is_file()
+        || !path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .map(|name| name.eq_ignore_ascii_case(expected_name))
+            .unwrap_or(false)
+    {
+        return Err("Selected Java path must point to an existing Java executable".to_string());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_installation_java(
+    database: State<'_, Database>,
+    id: String,
+    java_path: Option<String>,
+) -> Result<(), String> {
+    if let Some(path) = &java_path {
+        validate_java_path(path)?;
+    }
+    let connection = database
+        .connection
+        .lock()
+        .map_err(|_| "Database lock unavailable")?;
+    let changes = connection
+        .execute(
+            "UPDATE installations SET java_path = ?1 WHERE id = ?2",
+            params![java_path, id],
+        )
+        .map_err(|error| error.to_string())?;
+    if changes == 0 {
+        return Err("Installation not found".to_string());
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub fn delete_installation(database: State<'_, Database>, id: String) -> Result<(), String> {
-    let connection = database.connection.lock().map_err(|_| "Database lock unavailable")?;
+    let connection = database
+        .connection
+        .lock()
+        .map_err(|_| "Database lock unavailable")?;
     let changes = connection
         .execute("DELETE FROM installations WHERE id = ?1", params![id])
         .map_err(|error| error.to_string())?;
@@ -158,36 +243,37 @@ pub fn delete_installation(database: State<'_, Database>, id: String) -> Result<
     Ok(())
 }
 
-#[tauri::command]
-pub fn get_java_locations() -> Result<Vec<String>, String> {
-    let mut candidates = Vec::new();
-    for key in ["JAVA_HOME", "JDK_HOME"] {
-        if let Ok(value) = std::env::var(key) {
-            candidates.push(value);
+#[cfg(test)]
+mod tests {
+    use super::{validate_installation_request, validate_java_path};
+    use crate::CreateInstallationRequest;
+
+    fn request(memory_mb: i64, java_path: Option<String>) -> CreateInstallationRequest {
+        CreateInstallationRequest {
+            name: "Test".to_string(),
+            version: "1.21".to_string(),
+            loader: "Vanilla".to_string(),
+            memory_mb,
+            jvm_args: Vec::new(),
+            java_path,
         }
     }
-    let mut paths = Vec::new();
-    if let Some(program_files) = std::env::var_os("ProgramFiles") {
-        let java_root = std::path::PathBuf::from(program_files).join("Java");
-        if let Ok(entries) = fs::read_dir(java_root) {
-            for entry in entries.flatten() {
-                let executable = entry.path().join("bin").join(if cfg!(windows) { "java.exe" } else { "java" });
-                if executable.is_file() {
-                    paths.push(executable.to_string_lossy().to_string());
-                }
-            }
-        }
+
+    #[test]
+    fn rejects_invalid_installation_settings() {
+        assert!(validate_installation_request(&request(512, None)).is_err());
+        assert!(
+            validate_installation_request(&request(4096, Some("not-java".to_string()))).is_err()
+        );
     }
-    if let Ok(path) = std::env::var("PATH") {
-        for entry in std::env::split_paths(&path) {
-            let executable = entry.join(if cfg!(windows) { "java.exe" } else { "java" });
-            if executable.is_file() {
-                paths.push(executable.to_string_lossy().to_string());
-            }
-        }
+
+    #[test]
+    fn accepts_valid_settings_without_an_explicit_java_path() {
+        assert!(validate_installation_request(&request(4096, None)).is_ok());
     }
-    paths.extend(candidates);
-    paths.sort();
-    paths.dedup();
-    Ok(paths)
+
+    #[test]
+    fn rejects_nonexistent_java_executables() {
+        assert!(validate_java_path("missing-java.exe").is_err());
+    }
 }
