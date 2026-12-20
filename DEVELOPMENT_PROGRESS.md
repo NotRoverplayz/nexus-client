@@ -1,6 +1,6 @@
 # DEVELOPMENT_PROGRESS
 
-Last updated: 2026-12-18
+Last updated: 2026-12-20
 
 ## Phase 1 — Foundation
 
@@ -44,26 +44,24 @@ Status: Complete for initial foundation scope
 
 ### Known issues
 
-- No Microsoft authentication or game launch implementation yet
-- No actual Minecraft game files are downloaded in Phase 1
+- At the Phase 1 baseline, Microsoft authentication and game launch were not implemented; see Phase B below.
+- Phase 1 did not download Minecraft game files; Vanilla installation and launch are implemented in Phase B below.
 - Upcoming subsystem pages remain honestly identified as future work
 - Windows packaging should be validated on a clean machine before release
 
-## Next implementation steps
+## Phase A completion summary
 
-1. Implement Java runtime metadata and compatibility validation.
-2. Implement Microsoft device-code authentication and secure OS credential storage.
-3. Implement Minecraft manifest downloading and launch orchestration.
-4. Implement Fabric and NeoForge integration.
-5. Add integration tests for launch metadata and authentication state.
+- Java runtime discovery, selection, and compatibility checks are implemented.
+- Microsoft device-code authentication and Vanilla launch were implemented in Phase B below.
+- Fabric and NeoForge integration remains future work.
 
 ## Prompt 2 — Existing ecosystem audit and Phase A
 
-Status: In progress
+Status: Completed for repository audit and runtime-management scope
 
 ### Repository gap audit
 
-The repository contains only the Phase 1 shell and the listed SQLite/version/installation operations. It has no Microsoft account flow, game-file downloader, authenticated Minecraft launch, mod services, mod loader integration, profiles, HUD mod, performance engine, resource/shader manager, multiplayer features, screenshot manager, crash diagnostics, backups or extension framework. The complete category-by-category status is maintained in `FEATURES.md`.
+At the end of this audit, the repository had no account flow or authenticated launcher. The remaining subsystem gaps are listed in `FEATURES.md`.
 
 ### Implemented in this increment
 
@@ -75,16 +73,40 @@ The repository contains only the Phase 1 shell and the listed SQLite/version/ins
 - Independent loading of version, installation and Java state so a failed network catalog does not hide local installations
 - Disabled the misleading Play action and unimplemented mod-loader choices until those integrations exist
 
-### Remaining launch blockers
+### Phase A launch blockers at that point (addressed in Phase B below)
 
-- No application-owned Microsoft OAuth client registration is configured.
-- No Microsoft/Xbox/Minecraft ownership authentication or secure refresh-token storage exists.
-- No verified Minecraft client/library/assets installation, command-line assembly or process lifecycle management exists.
-- Therefore the Play action still does not launch Minecraft.
+At the end of Phase A, sign-in and launch were not yet implemented. Phase B adds these flows, with real account testing still gated on Microsoft app approval.
 
-### Tests for this increment
+### Phase A tests
 
 - `cargo fmt -- --check` passed.
 - `cargo test` passed: 7 tests, including Java 8/modern version parsing and install-setting validation.
 - `npm run build` passed.
 - Windows desktop UI smoke test showed the detected Java runtimes, including Java 26 and Java 8 installations.
+
+## Phase B — Microsoft sign-in and Vanilla launch
+
+Status: Implemented; live account verification depends on Microsoft app approval
+
+### Implemented
+
+- Device-code OAuth using the NEXUS public-client ID, with pending/declined/expired/cancel handling
+- Xbox Live and XSTS exchange, Minecraft ownership/profile checks, and token refresh
+- Refresh and Minecraft session tokens stored through the OS credential manager/keychain
+- Sign-in, sign-out, verification-code, launch, download progress, and explicit error UI
+- Official Vanilla version metadata handling, bounded concurrent downloads, HTTPS host/redirect checks, and SHA-1/size verification
+- Asset/library installation, safe native archive extraction, Java version checks, launch argument assembly, process spawn, and last-played updates
+- Coverage for manifest argument shape, path traversal rejection, download integrity, OS rules, and official host validation
+
+### External verification requirement
+
+- Microsoft may require approval through the [Minecraft app ID review form](https://aka.ms/mce-reviewappid) before Xbox credentials can be exchanged for a Minecraft session.
+- No authenticated live launch has been claimed or tested until that approval is granted and an eligible Minecraft account completes sign-in.
+
+### Verification
+
+- `cargo fmt -- --check` passed.
+- `cargo test` passed: 15 tests.
+- `cargo clippy --all-targets -- -D warnings` passed.
+- `npm run build` passed.
+- Windows MSI and NSIS bundles built successfully for version 0.1.2.

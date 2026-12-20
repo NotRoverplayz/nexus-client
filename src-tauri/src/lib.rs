@@ -3,7 +3,9 @@ use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
 use tauri::Manager;
 
+mod auth;
 mod commands;
+mod launcher;
 mod runtime;
 
 const MINECRAFT_VERSION_MANIFEST: &str =
@@ -110,9 +112,16 @@ pub fn run() {
             app.manage(Database {
                 connection: Mutex::new(connection),
             });
+            app.manage(auth::AuthState::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            auth::begin_microsoft_sign_in,
+            auth::complete_microsoft_sign_in,
+            auth::cancel_microsoft_sign_in,
+            auth::get_minecraft_account,
+            auth::sign_out_minecraft,
+            launcher::launch_minecraft,
             commands::list_minecraft_versions,
             commands::list_installations,
             commands::create_installation,

@@ -46,9 +46,10 @@ button { cursor: pointer; }
   margin-top: auto; display: flex; align-items: center; gap: 10px; min-height: 58px;
   padding: 8px 10px; border-top: 1px solid var(--border);
 }
-.account div:last-child { display: grid; gap: 3px; }
+.account > div:nth-child(2) { display: grid; gap: 3px; min-width: 0; }
 .account strong { font-size: 12px; }
 .account span { font-size: 11px; color: var(--text-muted); }
+.account-action { margin-left: auto; padding: 5px 0 5px 5px; border: 0; background: none; color: var(--accent-light); font-size: 10px; }
 .avatar {
   width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center;
   background: #24242f; color: var(--accent-light); font-size: 10px; font-weight: 800;
@@ -77,6 +78,8 @@ button { cursor: pointer; }
 .hero-copy p:not(.eyebrow) { margin: 0; color: var(--text-muted); }
 .launch-availability { display: grid; justify-items: end; gap: 8px; }
 .launch-notice { max-width: 230px; margin: 0; color: var(--text-muted); font-size: 10px; line-height: 1.5; text-align: right; }
+.selected-installation { display: grid; gap: 5px; width: min(320px, 100%); margin-top: 12px; color: var(--text-muted); font-size: 10px; font-weight: 700; }
+.selected-installation select { height: 34px; border: 1px solid var(--border); border-radius: 7px; background: #0f0f16; color: white; padding: 0 9px; }
 .play-button, .primary-button {
   height: 46px; border: 0; border-radius: 10px; display: inline-flex; align-items: center;
   justify-content: center; gap: 9px; background: var(--accent); color: white; font-weight: 750;
@@ -132,6 +135,18 @@ button { cursor: pointer; }
 .status-row strong { color: #d4d4d8; font-weight: 600; }
 .status-row .status-dot { width: 6px; height: 6px; margin-right: 4px; }
 .inline-error { margin-top: 10px; color: #f0a5a5; font-size: 12px; }
+.account-panel { margin-bottom: 16px; }
+.account-state { color: #9cddb2; font-size: 11px; }
+.device-code-content { padding: 14px 16px 16px; }
+.device-code-content > p:first-child { margin: 0 0 12px; color: var(--text-muted); font-size: 12px; }
+.device-code-content .settings-note { padding: 10px 0; border-top: 0; }
+.device-code-content .settings-note strong { color: var(--accent-light); }
+.device-code { width: fit-content; padding: 10px 16px; border: 1px solid var(--border); border-radius: 9px; background: #0f0f16; color: white; font-size: 22px; font-weight: 800; letter-spacing: .16em; }
+.device-code-actions { display: flex; align-items: center; gap: 14px; }
+.auth-error { padding: 0 16px 14px; }
+.launch-progress { min-height: 42px; display: flex; align-items: center; justify-content: space-between; padding: 0 14px; border: 1px solid var(--border); border-radius: 9px; background: var(--card-soft); color: var(--text-muted); font-size: 11px; }
+.launch-progress strong { color: white; }
+.launch-success { padding: 10px 12px; border: 1px solid rgba(87,199,133,.18); border-radius: 8px; background: rgba(87,199,133,.07); color: #9cddb2; font-size: 12px; }
 
 .library-layout { display: grid; grid-template-columns: 380px minmax(0, 1fr); gap: 12px; }
 .form-panel { height: fit-content; }
@@ -174,7 +189,7 @@ button { cursor: pointer; }
   .app-shell { grid-template-columns: 72px minmax(0, 1fr); }
   .sidebar { padding-inline: 10px; }
   .brand { justify-content: center; padding: 0; }
-  .brand > span:last-child, .nav-item span, .account div:last-child { display: none; }
+  .brand > span:last-child, .nav-item span, .account > div:nth-child(2), .account-action { display: none; }
   .nav-item { justify-content: center; padding: 0; }
   .account { justify-content: center; }
   .main { padding-inline: 20px; }

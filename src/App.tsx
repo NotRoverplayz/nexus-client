@@ -18,7 +18,19 @@ import {
   WifiOff,
 } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
-import type { Installation, JavaDetectionResult, JavaRuntime, MinecraftVersion, Page } from "./types";
+import { listen } from "@tauri-apps/api/event";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import type {
+  DeviceCodePrompt,
+  Installation,
+  JavaDetectionResult,
+  JavaRuntime,
+  LaunchProgress,
+  LaunchResult,
+  MinecraftAccount,
+  MinecraftVersion,
+  Page,
+} from "./types";
 
 const navigation: { label: Page; icon: typeof LayoutDashboard }[] = [
   { label: "Dashboard", icon: LayoutDashboard },
@@ -41,10 +53,33 @@ function App() {
   const [selectedInstallation, setSelectedInstallation] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [javaScanning, setJavaScanning] = useState(false);
+  const [account, setAccount] = useState<MinecraftAccount | null>(null);
+  const [devicePrompt, setDevicePrompt] = useState<DeviceCodePrompt | null>(null);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [launching, setLaunching] = useState(false);
+  const [launchProgress, setLaunchProgress] = useState<LaunchProgress | null>(null);
+  const [launchError, setLaunchError] = useState<string | null>(null);
+  const [launchMessage, setLaunchMessage] = useState<string | null>(null);
 
   useEffect(() => {
     refreshData();
     refreshJavaRuntimes();
+    invoke<MinecraftAccount | null>("get_minecraft_account")
+      .then(setAccount)
+      .catch((cause) => setAuthError(String(cause)));
+    let unlisten: (() => void) | undefined;
+    let disposed = false;
+    listen<LaunchProgress>("launch-progress", (event) => setLaunchProgress(event.payload))
+      .then((stopListening) => {
+        if (disposed) stopListening();
+        else unlisten = stopListening;
+      })
+      .catch((cause) => setLaunchError(`Could not subscribe to launch progress: ${String(cause)}`));
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
   }, []);
 
   async function refreshData() {
@@ -63,10 +98,13 @@ function App() {
     }
 
     if (installationResult.status === "fulfilled") {
-      setInstallations(installationResult.value);
-      if (!selectedInstallation && installationResult.value[0]) {
-        setSelectedInstallation(installationResult.value[0].id);
-      }
+      const refreshedInstallations = installationResult.value;
+      setInstallations(refreshedInstallations);
+      setSelectedInstallation((current) =>
+        current && refreshedInstallations.some((item) => item.id === current)
+          ? current
+          : refreshedInstallations[0]?.id ?? null,
+      );
     } else {
       failures.push(`Installations: ${String(installationResult.reason)}`);
     }
@@ -83,6 +121,86 @@ function App() {
       setJavaScanErrors([String(cause)]);
     } finally {
       setJavaScanning(false);
+    }
+  }
+
+  async function beginMicrosoftSignIn() {
+    setPage("Dashboard");
+    setAuthError(null);
+    setAuthBusy(true);
+    try {
+      const prompt = await invoke<DeviceCodePrompt>("begin_microsoft_sign_in");
+      setDevicePrompt(prompt);
+      try {
+        await openUrl(prompt.verificationUri);
+      } catch (cause) {
+        setAuthError(`Could not open the sign-in page: ${String(cause)}`);
+      }
+    } catch (cause) {
+      setAuthError(String(cause));
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
+  async function completeMicrosoftSignIn() {
+    setAuthError(null);
+    setAuthBusy(true);
+    try {
+      const signedInAccount = await invoke<MinecraftAccount>("complete_microsoft_sign_in");
+      setAccount(signedInAccount);
+      setDevicePrompt(null);
+    } catch (cause) {
+      setAuthError(String(cause));
+      setDevicePrompt(null);
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
+  async function cancelMicrosoftSignIn() {
+    try {
+      await invoke("cancel_microsoft_sign_in");
+      setDevicePrompt(null);
+      setAuthBusy(false);
+      setAuthError(null);
+    } catch (cause) {
+      setAuthError(String(cause));
+    }
+  }
+
+  async function signOut() {
+    try {
+      await invoke("sign_out_minecraft");
+      setAccount(null);
+      setAuthError(null);
+    } catch (cause) {
+      setAuthError(String(cause));
+    }
+  }
+
+  async function launchMinecraft(installation?: Installation) {
+    if (!installation) {
+      setLaunchError("Create a Vanilla installation before launching Minecraft.");
+      return;
+    }
+    if (!account) {
+      setLaunchError("Sign in with a Minecraft account before launching.");
+      return;
+    }
+    setLaunching(true);
+    setLaunchError(null);
+    setLaunchMessage(null);
+    setLaunchProgress(null);
+    try {
+      const result = await invoke<LaunchResult>("launch_minecraft", {
+        installationId: installation.id,
+      });
+      setLaunchMessage(`Minecraft started for ${result.username} (process ${result.processId}).`);
+    } catch (cause) {
+      setLaunchError(String(cause));
+    } finally {
+      setLaunching(false);
     }
   }
 
@@ -112,9 +230,14 @@ function App() {
         <div className="account">
           <div className="avatar">NC</div>
           <div>
-            <strong>Offline session</strong>
-            <span>Not signed in</span>
+            <strong>{account?.username ?? "Offline session"}</strong>
+            <span>{account ? "Minecraft account" : "Not signed in"}</span>
           </div>
+          {account ? (
+            <button className="account-action" onClick={signOut}>Sign out</button>
+          ) : (
+            <button className="account-action" onClick={beginMicrosoftSignIn} disabled={authBusy}>Sign in</button>
+          )}
         </div>
       </aside>
 
@@ -133,9 +256,24 @@ function App() {
         {page === "Dashboard" && (
           <Dashboard
             activeInstallation={activeInstallation}
+            selectedInstallation={selectedInstallation}
             installations={installations}
             versions={versions}
             error={error}
+            account={account}
+            devicePrompt={devicePrompt}
+            authBusy={authBusy}
+            authError={authError}
+            launchError={launchError}
+            launchMessage={launchMessage}
+            launchProgress={launchProgress}
+            launching={launching}
+            onBeginSignIn={beginMicrosoftSignIn}
+            onCompleteSignIn={completeMicrosoftSignIn}
+            onCancelSignIn={cancelMicrosoftSignIn}
+            onLaunch={() => launchMinecraft(activeInstallation)}
+            onSelectInstallation={setSelectedInstallation}
+            onSignOut={signOut}
             onRefresh={refreshData}
             onOpenLibrary={() => setPage("Game Library")}
           />
@@ -166,16 +304,46 @@ function App() {
 
 function Dashboard({
   activeInstallation,
+  selectedInstallation,
   installations,
   versions,
   error,
+  account,
+  devicePrompt,
+  authBusy,
+  authError,
+  launchError,
+  launchMessage,
+  launchProgress,
+  launching,
+  onBeginSignIn,
+  onCompleteSignIn,
+  onCancelSignIn,
+  onLaunch,
+  onSelectInstallation,
+  onSignOut,
   onRefresh,
   onOpenLibrary,
 }: {
   activeInstallation?: Installation;
+  selectedInstallation: string | null;
   installations: Installation[];
   versions: MinecraftVersion[];
   error: string | null;
+  account: MinecraftAccount | null;
+  devicePrompt: DeviceCodePrompt | null;
+  authBusy: boolean;
+  authError: string | null;
+  launchError: string | null;
+  launchMessage: string | null;
+  launchProgress: LaunchProgress | null;
+  launching: boolean;
+  onBeginSignIn: () => void;
+  onCompleteSignIn: () => void;
+  onCancelSignIn: () => void;
+  onLaunch: () => void;
+  onSelectInstallation: (id: string) => void;
+  onSignOut: () => void;
   onRefresh: () => void;
   onOpenLibrary: () => void;
 }) {
@@ -190,22 +358,88 @@ function Dashboard({
               ? `Minecraft ${activeInstallation.version} · ${activeInstallation.loader}`
               : "Configure a profile and choose a supported Minecraft version."}
           </p>
+          {installations.length > 1 && (
+            <label className="selected-installation">
+              Installation
+              <select
+                value={selectedInstallation ?? activeInstallation?.id ?? ""}
+                onChange={(event) => onSelectInstallation(event.target.value)}
+              >
+                {installations.map((installation) => (
+                  <option key={installation.id} value={installation.id}>
+                    {installation.name} · {installation.version}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {error && <div className="inline-error">{error}</div>}
         </div>
         <div className="launch-availability">
           <button
             className="play-button"
-            disabled
-            title="Minecraft launching is not implemented yet"
-            aria-label="Minecraft launch is not available yet"
+            disabled={!account || !activeInstallation || activeInstallation.loader !== "Vanilla" || launching}
+            title={!account ? "Sign in to launch Minecraft" : "Minecraft will be installed if needed"}
+            aria-label="Launch Minecraft"
+            onClick={onLaunch}
           >
             <Play size={20} fill="currentColor" />
-            Launch unavailable
+            {launching ? "Preparing Minecraft…" : "Play"}
           </button>
           <p className="launch-notice">
-            Game download, Microsoft sign-in and launch support are not implemented yet.
+            Sign in and select a Vanilla installation. Required game files download automatically.
           </p>
         </div>
+      </section>
+
+      {launchProgress && (
+        <section className="launch-progress" aria-live="polite">
+          <strong>{launchProgress.stage}</strong>
+          {launchProgress.total > 0 && (
+            <span>{launchProgress.completed.toLocaleString()} / {launchProgress.total.toLocaleString()}</span>
+          )}
+        </section>
+      )}
+      {launchMessage && <div className="launch-success" role="status">{launchMessage}</div>}
+      {launchError && <div className="inline-error" role="alert">{launchError}</div>}
+
+      <section className="panel account-panel">
+        <div className="panel-heading">
+          <div>
+            <p className="eyebrow">Microsoft account</p>
+            <h3>{account ? `Signed in as ${account.username}` : "Sign in to play"}</h3>
+          </div>
+          {account ? (
+            <div className="account-panel-actions">
+              <span className="account-state">Minecraft profile verified</span>
+              <button className="text-button" onClick={onSignOut}>Sign out</button>
+            </div>
+          ) : !devicePrompt ? (
+            <button className="primary-button compact-button" onClick={onBeginSignIn} disabled={authBusy}>
+              {authBusy ? "Starting…" : "Sign in"}
+            </button>
+          ) : null}
+        </div>
+        {devicePrompt && (
+          <div className="device-code-content">
+            <p>{devicePrompt.message}</p>
+            <div className="device-code">{devicePrompt.userCode}</div>
+            <p className="settings-note">
+              If the page did not open, visit <strong>{devicePrompt.verificationUri}</strong> and enter this code.
+            </p>
+            <div className="device-code-actions">
+              <button
+                className="primary-button compact-button"
+                onClick={onCompleteSignIn}
+                disabled={authBusy}
+              >
+                {authBusy ? "Waiting for sign-in…" : "I've signed in"}
+              </button>
+              <button className="text-button" onClick={onCancelSignIn}>Cancel</button>
+            </div>
+          </div>
+        )}
+        {authError && <div className="inline-error auth-error">{authError}</div>}
       </section>
 
       <div className="metric-grid">

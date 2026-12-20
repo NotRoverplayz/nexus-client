@@ -7,9 +7,9 @@ This matrix describes the implementation currently present in this repository. A
 | Desktop foundation | Implemented | Tauri 2, React/TypeScript, Rust, SQLite, responsive dark interface |
 | Minecraft version catalog | Partial | Official Mojang manifest and cached catalog; per-version metadata installation is not implemented |
 | Installations | Partial | Local configuration create/list/delete, memory and JVM arguments; rename, duplicate, import/export and backup are not implemented |
-| Java management | Partial | Scans common platform locations and PATH, reads runtime version, allows selecting a discovered Java executable for new configurations; no compatibility recommendation yet |
-| Microsoft authentication | Not implemented | No registered NEXUS Microsoft application or token storage flow |
-| Minecraft download and launch | Not implemented | No version asset/library installer, authenticated launch orchestration or game process management |
+| Java management | Partial | Scans common platform locations and PATH, reads runtime versions, allows selecting a discovered Java executable, and checks version requirements at launch; does not install Java |
+| Microsoft authentication | Partial | Device-code OAuth, Xbox/XSTS exchange, Minecraft entitlement/profile checks, refresh, and OS credential storage are implemented; end-to-end use requires Microsoft Minecraft API approval for this app registration |
+| Minecraft download and launch | Partial | Vanilla versions use official metadata, SHA-1/size-verified client/libraries/assets, native extraction, Java compatibility checks, and argument-based process launch; no mod-loader support or live authenticated launch verification yet |
 | Mod library and distribution | Not implemented | No Modrinth/CurseForge search, install, update or removal |
 | Mod dependency and compatibility engine | Not implemented | No dependency resolver, conflict analysis or loader setup |
 | Mod profiles and configuration adapters | Not implemented | No profile persistence or per-mod configuration APIs |
@@ -22,13 +22,13 @@ This matrix describes the implementation currently present in this repository. A
 | Community extension API | Not implemented | No extension manifest, permissions or execution sandbox |
 | Open-source infrastructure | Partial | MIT license, contributor/security docs and cross-platform CI config; Linux/macOS jobs have not been run in this environment |
 
-## Phase A gaps
+## Sign-in and launch prerequisites
 
-The current build still cannot install or launch Minecraft. A legitimate launch requires official game metadata and files, a compatible Java runtime, Microsoft/Xbox/Minecraft ownership authentication, and a launch command built from the selected version metadata. Only Java discovery and selection are being implemented in this increment.
+NEXUS uses its own public-client registration. Microsoft account sign-in and Mojang metadata/file installation are implemented, but the complete authenticated flow has not been verified with a real Minecraft account.
 
-Microsoft device-code authentication requires a client ID registered for this application. NEXUS must use its own registered public-client identity; it must not borrow another launcher’s identifier. Until that is registered and the token flow is implemented, the application must not claim that login or launching works.
+Microsoft's device-code flow is documented in the [Microsoft identity platform documentation](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-device-code). Microsoft may require apps registered after May 2023 to request Minecraft API access through the [Minecraft app ID review form](https://aka.ms/mce-reviewappid); approval is external and required before Minecraft account exchange can succeed.
 
-Microsoft's protocol requirements are documented in the [official Microsoft identity platform device-code flow documentation](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-device-code).
+Only Vanilla installations can launch. The first launch downloads a large set of libraries and assets. Java must already be installed; NEXUS does not install a runtime.
 
 ## Verification policy
 

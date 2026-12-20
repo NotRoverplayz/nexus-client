@@ -17,5 +17,9 @@ The following direct dependencies require attribution and license review when di
 | uuid | Installation identifiers | Apache-2.0 / MIT |
 | chrono | Timestamps | MIT / Apache-2.0 |
 | dirs | Platform directories | MIT / Apache-2.0 |
+| futures-util | Bounded concurrent downloads | MIT / Apache-2.0 |
+| keyring | OS-protected account credential storage | MIT / Apache-2.0 |
+| sha1 | Mojang file integrity verification | MIT / Apache-2.0 |
+| zip | Extraction of verified native libraries | MIT / Apache-2.0 |
 
 Dependency lockfiles must be included in distributions and license notices for packaged dependencies must be regenerated for release builds.

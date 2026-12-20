@@ -108,7 +108,7 @@ pub fn list_installations(database: State<'_, Database>) -> Result<Vec<Installat
     let rows = statement
         .query_map([], |row| {
             let args_json: String = row.get(7)?;
-            let jvm_args = serde_json::from_str(&args_json).unwrap_or_default();
+            let jvm_args = parse_jvm_args(&args_json)?;
             Ok(Installation {
                 id: row.get(0)?,
                 name: row.get(1)?,
@@ -125,6 +125,12 @@ pub fn list_installations(database: State<'_, Database>) -> Result<Vec<Installat
         .map_err(|error| error.to_string())?;
     rows.collect::<rusqlite::Result<Vec<_>>>()
         .map_err(|error| error.to_string())
+}
+
+fn parse_jvm_args(serialized: &str) -> rusqlite::Result<Vec<String>> {
+    serde_json::from_str(serialized).map_err(|error| {
+        rusqlite::Error::FromSqlConversionFailure(7, rusqlite::types::Type::Text, Box::new(error))
+    })
 }
 
 #[tauri::command]
@@ -181,6 +187,9 @@ fn validate_installation_request(request: &CreateInstallationRequest) -> Result<
     }
     if request.memory_mb < 1024 {
         return Err("Memory allocation must be at least 1024 MB".to_string());
+    }
+    if request.memory_mb > 32768 {
+        return Err("Memory allocation cannot exceed 32768 MB".to_string());
     }
     if let Some(java_path) = &request.java_path {
         validate_java_path(java_path)?;
@@ -245,7 +254,7 @@ pub fn delete_installation(database: State<'_, Database>, id: String) -> Result<
 
 #[cfg(test)]
 mod tests {
-    use super::{validate_installation_request, validate_java_path};
+    use super::{parse_jvm_args, validate_installation_request, validate_java_path};
     use crate::CreateInstallationRequest;
 
     fn request(memory_mb: i64, java_path: Option<String>) -> CreateInstallationRequest {
@@ -262,6 +271,7 @@ mod tests {
     #[test]
     fn rejects_invalid_installation_settings() {
         assert!(validate_installation_request(&request(512, None)).is_err());
+        assert!(validate_installation_request(&request(32769, None)).is_err());
         assert!(
             validate_installation_request(&request(4096, Some("not-java".to_string()))).is_err()
         );
@@ -275,5 +285,14 @@ mod tests {
     #[test]
     fn rejects_nonexistent_java_executables() {
         assert!(validate_java_path("missing-java.exe").is_err());
+    }
+
+    #[test]
+    fn rejects_corrupt_saved_jvm_arguments() {
+        assert!(parse_jvm_args("{").is_err());
+        assert_eq!(
+            parse_jvm_args(r#"["-XX:+UseG1GC"]"#).unwrap(),
+            vec!["-XX:+UseG1GC"]
+        );
     }
 }

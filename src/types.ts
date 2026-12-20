@@ -38,3 +38,27 @@ export interface JavaDetectionResult {
   runtimes: JavaRuntime[];
   errors: string[];
 }
+
+export interface MinecraftAccount {
+  username: string;
+  uuid: string;
+  xuid: string;
+}
+
+export interface DeviceCodePrompt {
+  userCode: string;
+  verificationUri: string;
+  message: string;
+  expiresIn: number;
+}
+
+export interface LaunchProgress {
+  stage: string;
+  completed: number;
+  total: number;
+}
+
+export interface LaunchResult {
+  processId: number;
+  username: string;
+}

@@ -4,7 +4,7 @@ NEXUS CLIENT is a free and open-source desktop launcher for Minecraft Java Editi
 
 ## Status
 
-The initial foundation and part of the launcher runtime management are implemented:
+The foundation, Microsoft sign-in flow, and Vanilla launch path are partially implemented:
 
 - Tauri desktop application scaffold
 - Dark React interface with responsive sidebar and dashboard
@@ -14,8 +14,10 @@ The initial foundation and part of the launcher runtime management are implement
 - Java runtime discovery across PATH and standard OS installation locations
 - Per-installation Java runtime selection for new and existing configurations
 - SQLite-backed local metadata
+- Microsoft device-code sign-in, Xbox/Minecraft account verification, and OS credential storage
+- Vanilla game-file download with Mojang SHA-1/size checks, asset installation, and Java launch orchestration
 
-**NEXUS CLIENT cannot install or launch Minecraft yet.** Microsoft authentication, verified game-file installation and authenticated launch orchestration are not implemented. See [FEATURES.md](./FEATURES.md) for the audited status of every major subsystem.
+**End-to-end sign-in and launch may require Microsoft to approve this newly registered app for Minecraft API access.** The current launcher supports Vanilla only; mod loaders are not implemented. See [FEATURES.md](./FEATURES.md) for current limitations.
 
 ## Development
 
@@ -52,7 +54,7 @@ npm run tauri:build
 
 ## Privacy
 
-The foundation has no telemetry. Minecraft version metadata is requested from Mojang's official launcher manifest. Account credentials are not requested or stored.
+NEXUS has no telemetry. Minecraft files are requested from official Mojang/Minecraft HTTPS hosts and checked against Mojang's published SHA-1 hashes and sizes. Microsoft refresh credentials and Minecraft session tokens are stored in the operating system's credential manager/keychain, not in the application database. Signing out removes NEXUS's saved credentials.
 
 ## License
 
